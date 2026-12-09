@@ -62,6 +62,7 @@ export function normalizeJob(job: Partial<JobSettings> & Record<string, unknown>
     contours: { ...d.contours, ...(job.contours ?? {}) },
     plan: job.plan ?? null,
     jogClearance: job.jogClearance ?? d.jogClearance,
+    minorCutIn: job.minorCutIn ?? d.minorCutIn,
   };
   delete (out as unknown as Record<string, unknown>).segmentKerf;
   if (job.layout === undefined) {

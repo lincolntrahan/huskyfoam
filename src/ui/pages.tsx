@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { CutResult } from '../core/cut/pipeline';
 import type { LoadedProfile } from '../core/io/loadProfile';
 import type { SourceFile } from '../core/io/project';
@@ -13,7 +12,6 @@ import { PlanPanel, type Pick } from './PlanPanel';
 import type { PairTemplate } from '../core/plan/tree';
 import { emptyPlan } from '../core/plan/model';
 import { download, WirePowerNote } from './PresetEditor';
-import { StockTrimDialog } from './StockTrim';
 import { TransformPanel } from './TransformPanel';
 import type { PresetOrigin } from './usePresets';
 
@@ -54,7 +52,6 @@ export interface PageCtx {
   selectedPair: number | null;
   setSelectedPair: (p: number | null) => void;
   applyTemplate: (t: PairTemplate) => void;
-  sequenceAll: () => void;
   clearSequence: () => void;
   /** Rollback bar: steps from this index on are hidden; new steps go here. */
   bar: number;
@@ -66,6 +63,10 @@ export interface PageCtx {
   setNotice: (s: string | null) => void;
   /** Clear profiles and all job settings (asks first). */
   resetProject: () => void;
+  /** Review: the warning picked out on the canvas (index into result.warnings), and picking one (switches to 2D). */
+  selectedIssue: number | null;
+  selectIssue: (i: number | null) => void;
+  view3d: boolean;
 }
 
 function FileRow(props: { label: string; color: string; file: SourceFile | null; loaded: LoadedProfile | null; onLoad: (f: SourceFile) => void }) {
@@ -181,7 +182,6 @@ export function TransformPage(c: PageCtx) {
   const { job, patch } = c;
   const u = c.machine.units;
   const distance = job.profile.distance ?? job.span;
-  const [stock, setStock] = useState(false);
   return (
     <>
       <section>
@@ -198,21 +198,7 @@ export function TransformPage(c: PageCtx) {
           hint="Along the wire, root plane to tip plane (the panel span)"
         />
         <small className="hint">Drag a profile on the canvas to move it relative to the other one (it updates Move X / Y below).</small>
-        <div className="row-buttons">
-          <button onClick={() => setStock(true)} title="Trim a raw board to this length: G-code for two straight cuts with the board turned 90°">
-            Stock generation…
-          </button>
-        </div>
       </section>
-      {stock && (
-        <StockTrimDialog
-          job={job}
-          machine={c.machine}
-          length={distance}
-          thickness={job.layout?.block.h || job.block.h}
-          onClose={() => setStock(false)}
-        />
-      )}
       <TransformPanel value={job.transforms} units={u} onChange={(t, opts) => patch({ transforms: t, ...(opts?.resetPlan ? { plan: emptyPlan() } : {}) })} />
     </>
   );
@@ -332,7 +318,7 @@ export function SetupPage(c: PageCtx) {
           </div>
         )}
         <small className="hint">
-          The block's front sits the setback from X = {machine.travel.x[0]} (further back if a carriage would pass X = {machine.travel.x[0]}): part offset (
+          The block's front sits the setback from X = {machine.travel.x[0]} (further back if a carriage would pass X = {machine.travel.x[0]}, then on the next whole {u === 'mm' ? '25 mm' : 'inch'}): part offset (
           {r3(placed.offset.x)}, {r3(placed.offset.y)}).
         </small>
       </section>
@@ -589,7 +575,6 @@ export function SequencePage(c: PageCtx) {
         pair={c.selectedPair}
         onPair={c.setSelectedPair}
         onTemplate={c.applyTemplate}
-        onSequenceAll={c.sequenceAll}
         onClear={c.clearSequence}
         bar={c.bar}
         onBar={c.setBar}
@@ -606,6 +591,13 @@ export function SequencePage(c: PageCtx) {
           onChange={(v) => patch({ jogClearance: v })}
           hint="How far above the block (or the profiles, with no block) jogs over the block travel and plunges start"
         />
+        <NumberField
+          label={`Minor cut-in length (${u})`}
+          value={job.minorCutIn}
+          min={0}
+          onChange={(v) => patch({ minorCutIn: v })}
+          hint="The templates cut into the part in two lines: a major cut-in that turns the wire and stops this far short of the start, then a minor cut-in that slides the wire straight onto it without turning, so both carriages move at the same speed next to the part (no slow side dwelling at the LE / TE). Leaving mirrors it. 0 = one line."
+        />
         <NumberField label={`Template clearance (${u})`} value={c.clearance} min={0} onChange={c.setClearance} hint="How far outside the block the LE→TE template puts run-in/out and jog points" />
         <NumberField label={`Out-and-back distance (${u})`} value={c.outBack} min={0} onChange={c.setOutBack} hint="How far past the split an out-and-back runs out" />
         <small className="hint">
@@ -621,12 +613,15 @@ export function SequencePage(c: PageCtx) {
 export function PreviewPage(c: PageCtx) {
   const r = c.result;
   return (
+    <>
     <section>
       <h2>Preview cut path</h2>
       <small className="hint">
-        The 3D view shows the machine, the foam block, both profiles, the surface the wire cuts and both carriage paths (green = root side, purple = tip side). Press ▶ to play the cut (pick a
-        speed on the right); drag the slider to scrub. Use the checkboxes to hide parts, and the 2D / 3D switch to go back to the flat view.
+        The 3D view shows the machine, the foam block, both profiles, the surface the wire cuts and both carriage paths (green = root side, purple = tip
+        side). Each cut move's surface is <b className="ok-text">green</b> when it is fine and <b style={{ color: 'var(--warn)' }}>yellow</b> when a
+        warning below applies to it. Press ▶ to play the cut (pick a speed on the right); drag the slider to scrub. Use the checkboxes to hide parts.
       </small>
+      <small className="hint">The 2D view outlines in yellow the moves and segments each warning is about; pick a warning below to frame just that one.</small>
       {r && (
         <ul className="summary">
           <li>
@@ -643,6 +638,46 @@ export function PreviewPage(c: PageCtx) {
             Moves <b>{r.stats.moves}</b>
           </li>
         </ul>
+      )}
+    </section>
+    {r && <ProblemList {...c} />}
+    </>
+  );
+}
+
+/** Errors and warnings of the whole job, each one a button that shows where it is in 2D. */
+function ProblemList(c: PageCtx) {
+  const r = c.result!;
+  const located = (i: number) => !!(r.warnings[i].path?.length || r.warnings[i].segs?.length);
+  return (
+    <section>
+      <h2>Problems</h2>
+      {!r.errors.length && !r.warnings.length && <small className="hint ok-text">No errors or warnings: every cut is green.</small>}
+      {r.errors.map((e, i) => (
+        <div key={`e${i}`} className="msg err">
+          {e}
+        </div>
+      ))}
+      <div className="issue-list">
+        {r.warnings.map((w, i) => {
+          const sel = c.selectedIssue === i;
+          return (
+            <button
+              key={`w${i}`}
+              className={`msg warn issue ${sel ? 'active' : ''}`}
+              aria-pressed={sel}
+              disabled={!located(i)}
+              title={located(i) ? (sel ? 'Show every warning again' : 'Show only this one, framed in the 2D view') : 'Not tied to a place on the cut'}
+              onClick={() => c.selectIssue(sel ? null : i)}
+            >
+              <span>{w.message}</span>
+              {located(i) && <span className="issue-go">{sel ? 'Showing ✓' : `Show (${(w.path?.length ?? 0) + (w.segs?.length ?? 0)})`}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {c.selectedIssue !== null && (
+        <button onClick={() => c.selectIssue(null)}>Show all warnings</button>
       )}
     </section>
   );

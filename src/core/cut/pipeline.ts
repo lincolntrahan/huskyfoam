@@ -27,6 +27,10 @@ export interface CutWarning {
   moveIndex?: number;
   /** Plan step the problem belongs to, when it has one. */
   step?: number;
+  /** Every point of `path` whose arriving move has the problem (for showing where it is). */
+  path?: number[];
+  /** Segments the problem is about, when it is about the profile rather than a move (e.g. never cut). */
+  segs?: number[];
 }
 
 /** One contour pair as cut (transformed + positioned). */
@@ -96,6 +100,8 @@ export interface CutResult {
   plan: CutPlan | null;
   /** Face path walked from the plan, starting at home. */
   path: PathPt[];
+  /** For each point of `path`, the move that arrives there (-1: none, e.g. home, a gap or a zero-length step). */
+  pathMove: number[];
   gaps: Gap[];
   /** Carriage start (home) and every move after it. */
   start: CarriagePos;
@@ -154,6 +160,7 @@ function emptyResult(errors: string[], stage: Stage, warnings: CutWarning[] = []
     kerfStations: [],
     plan: null,
     path: [],
+    pathMove: [],
     gaps: [],
     start: { left: z, right: z },
     moves: [],
@@ -419,7 +426,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
   const pathExtra = { ...extra, topology, entries, stations, kerfStations, plan };
   let walk;
   try {
-    walk = walkPlan(plan, joinOffsetLoops(loops), home, topology, safeHeight(job, pairs));
+    walk = walkPlan(plan, joinOffsetLoops(loops), home, topology, safeHeight(job, pairs), job.minorCutIn ?? 0);
   } catch (e) {
     const res = emptyResult([`${(e as Error).message} Reset the plan with a template.`], 'sequence', warnings);
     return Object.assign(res, pathExtra);
@@ -432,7 +439,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
     );
   }
   if (!plan.steps.length) {
-    errors.push('Nothing is sequenced yet. Pick a contour pair and a template, or press "Sequence all".');
+    errors.push('Nothing is sequenced yet. Pick a contour pair and a template.');
   } else {
     topology.contours.forEach((c, p) => {
       if (c.segs && walk.segUse.slice(c.seg0, c.seg0 + c.segs).every((n) => n === 0)) {
@@ -440,11 +447,19 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
       }
     });
   }
+  /** Path points made by plan steps matching `pick`. */
+  const pathOf = (pick: (step: number) => boolean) => walk.path.flatMap((p, j) => (j > 0 && p.speed !== 'gap' && pick(p.step) ? [j] : []));
   walk.segUse.forEach((count, k) => {
     // an open contour is normally cut there and back
     const open = !topology.contours[contourOfSeg(topology, k)]?.closed;
-    if (count === 0) warnings.push({ stage: 'sequence', message: `Segment ${k + 1} is never cut.` });
-    if (count > (open ? 2 : 1)) warnings.push({ stage: 'sequence', message: `Segment ${k + 1} is cut ${count} times.` });
+    if (count === 0) warnings.push({ stage: 'sequence', message: `Segment ${k + 1} is never cut.`, segs: [k] });
+    if (count > (open ? 2 : 1)) {
+      const path = pathOf((i) => {
+        const st = plan.steps[i];
+        return st?.kind === 'segment' && st.seg === k;
+      });
+      warnings.push({ stage: 'sequence', message: `Segment ${k + 1} is cut ${count} times.`, segs: [k], path });
+    }
   });
 
   // 6. Project and time each move
@@ -457,6 +472,10 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
   let maxCarriageSpeed = 0;
   let capped = 0;
   let firstCapped = -1;
+  const cappedPath: number[] = [];
+  const slowPath: number[] = [];
+  const pathMove = new Array<number>(walk.path.length).fill(-1);
+  const movePath: number[] = [];
   const jogHits = new Set<number>();
   /** Cut moves where a face goes slower than the material's minimum speed. */
   const slow = { count: 0, v: Infinity, face: 'root' as 'root' | 'tip', first: -1 };
@@ -466,7 +485,8 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
     const st = plan.steps[step];
     return st?.kind === 'segment' ? segSpeed(st.seg) : job.cutSpeed;
   };
-  for (const p of walk.path.slice(1)) {
+  for (let j = 1; j < walk.path.length; j++) {
+    const p = walk.path[j];
     moveAt.push(moves.length - 1);
     if (p.speed === 'gap') {
       prevFace = p;
@@ -485,6 +505,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
     maxCarriageSpeed = Math.max(maxCarriageSpeed, speed);
     if (speed > machine.maxSpeed) {
       capped++;
+      cappedPath.push(j);
       if (firstCapped < 0) firstCapped = moves.length;
       minutes = dCar / machine.maxSpeed;
     }
@@ -494,12 +515,15 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
         if (d < 1e-4) continue;
         const v = d / minutes;
         if (v < job.minSpeed - 1e-9) {
+          if (slowPath[slowPath.length - 1] !== j) slowPath.push(j);
           slow.count++;
           if (v < slow.v) Object.assign(slow, { v, face });
           if (slow.first < 0) slow.first = moves.length;
         }
       }
     }
+    pathMove[j] = moves.length;
+    movePath.push(j);
     moves.push({ left: car.left, right: car.right, minutes, lead: p.line, speed: p.speed, step: p.step });
     cutMinutes += minutes;
     moveAt[moveAt.length - 1] = moves.length - 1;
@@ -523,10 +547,11 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
       stage: 'path',
       message: `${capped} move${capped === 1 ? '' : 's'} would drive a carriage at up to ${maxCarriageSpeed.toFixed(2)} ${machine.units}/min, over the machine cap of ${machine.maxSpeed}. Those moves are slowed to the cap in the G-code.`,
       moveIndex: firstCapped,
+      path: cappedPath,
     });
   }
   for (const s of jogHits) {
-    warnings.push({ stage: 'sequence', message: `Step ${s + 1} is a jog through the foam block; it would cut at jog speed. Make it a cut or route it around the block.`, step: s });
+    warnings.push({ stage: 'sequence', message: `Step ${s + 1} is a jog through the foam block; it would cut at jog speed. Make it a cut or route it around the block.`, step: s, path: pathOf((i) => i === s) });
   }
 
   // 6. Cut lines that stop inside the block
@@ -537,7 +562,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
         const pt = plan.points[id];
         const pts = pt?.kind === 'free' ? [pt.p] : pt?.kind === 'freePair' ? [pt.r, pt.t] : [];
         if (pts.some((q) => inside(q, job.block))) {
-          warnings.push({ stage: 'sequence', message: `Step ${i + 1} ends inside the foam block; the wire would stop in the foam.`, step: i });
+          warnings.push({ stage: 'sequence', message: `Step ${i + 1} ends inside the foam block; the wire would stop in the foam.`, step: i, path: pathOf((k) => k === i) });
           break;
         }
       }
@@ -548,6 +573,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
     warnings.push({
       stage: 'path',
       moveIndex: slow.first,
+      path: slowPath,
       message: `${slow.count} cut move${slow.count === 1 ? '' : 's'} run a foam face slower than the material's minimum feed speed of ${job.minSpeed} ${machine.units}/min (slowest ${slow.v.toFixed(2)} on the ${slow.face} face). Expect hourglassing and loose tolerances there; a higher cut speed or less taper between root and tip helps.`,
     });
   }
@@ -561,7 +587,8 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
   const firstOut = moves.findIndex((m) => outside(m.left) || outside(m.right));
   if (firstOut >= 0) {
     const count = moves.filter((m) => outside(m.left) || outside(m.right)).length;
-    warnings.push({ stage: 'path', message: `${count} move${count === 1 ? ' goes' : 's go'} outside the machine travel limits.`, moveIndex: firstOut });
+    const path = moves.flatMap((m, i) => (outside(m.left) || outside(m.right) ? [movePath[i]] : []));
+    warnings.push({ stage: 'path', message: `${count} move${count === 1 ? ' goes' : 's go'} outside the machine travel limits.`, moveIndex: firstOut, path });
   }
 
   const ok = errors.length === 0;
@@ -572,6 +599,7 @@ export function generateCut(rootIn: Profile | Profile[], tipIn: Profile | Profil
     warnings,
     ...pathExtra,
     path: walk.path,
+    pathMove,
     gaps: walk.gaps,
     start,
     moves,

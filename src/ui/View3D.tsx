@@ -115,6 +115,8 @@ function Scene({ result, job, machine, filters, time, playing, speed, onTime, to
       muted: cssColor('--muted', '#b4b4bc'),
       text: cssColor('--text', '#ffffff'),
       block: cssColor('--block-edge', '#ff9100'),
+      good: cssColor('--rootcar', '#00e65c'),
+      warn: cssColor('--warn', '#ffc400'),
     }),
     [],
   );
@@ -139,28 +141,38 @@ function Scene({ result, job, machine, filters, time, playing, speed, onTime, to
   const timeline = useMemo(() => buildTimeline(result.moves), [result.moves]);
   const sim = stateAt(result.start, result.moves, timeline, time);
 
-  // Swept surface between the block faces (or the profile planes if no block): one quad per cut move.
+  // Swept surface between the block faces (or the profile planes if no block): one quad per cut move,
+  // green when it is fine and yellow when a warning applies to it (a jog only shows when it has one).
   const surface = useMemo(() => {
+    const warned = new Set<number>();
+    for (const w of result.warnings) for (const j of w.path ?? []) if ((result.pathMove[j] ?? -1) >= 0) warned.add(result.pathMove[j]);
+    const good = new THREE.Color(colors.good);
+    const bad = new THREE.Color(colors.warn);
     const za = hasBlock ? Math.min(zb0, zb1) : Math.min(zr, zt);
     const zb = hasBlock ? Math.max(zb0, zb1) : Math.max(zr, zt);
     const at = (c: { left: Vec2; right: Vec2 }, z: number) =>
       new THREE.Vector3(c.left.x + ((c.right.x - c.left.x) * z) / D, c.left.y + ((c.right.y - c.left.y) * z) / D, z);
     const verts: number[] = [];
+    const cols: number[] = [];
     const quadEnd: number[] = []; // vertex count after each move
     let prev = result.start;
-    for (const m of result.moves) {
-      if (m.speed !== 'jog') {
+    result.moves.forEach((m, i) => {
+      const warn = warned.has(i);
+      if (m.speed !== 'jog' || warn) {
         const a0 = at(prev, za), a1 = at(prev, zb), b0 = at(m, za), b1 = at(m, zb);
         verts.push(a0.x, a0.y, a0.z, a1.x, a1.y, a1.z, b1.x, b1.y, b1.z, a0.x, a0.y, a0.z, b1.x, b1.y, b1.z, b0.x, b0.y, b0.z);
+        const c = warn ? bad : good;
+        for (let k = 0; k < 6; k++) cols.push(c.r, c.g, c.b);
       }
       quadEnd.push(verts.length / 3);
       prev = m;
-    }
+    });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     g.computeVertexNormals();
     return { g, quadEnd };
-  }, [result, D, hasBlock, zb0, zb1, zr, zt]);
+  }, [result, D, hasBlock, zb0, zb1, zr, zt, colors]);
   useEffect(() => () => surface.g.dispose(), [surface]);
   surface.g.setDrawRange(0, sim.done > 0 ? surface.quadEnd[sim.done - 1] : 0);
 
@@ -226,7 +238,7 @@ function Scene({ result, job, machine, filters, time, playing, speed, onTime, to
 
       {filters.surface && (
         <mesh geometry={surface.g}>
-          <meshStandardMaterial color={colors.cut} side={THREE.DoubleSide} transparent opacity={0.55} roughness={0.8} />
+          <meshStandardMaterial vertexColors side={THREE.DoubleSide} transparent opacity={0.55} roughness={0.8} depthWrite={false} />
         </mesh>
       )}
 
@@ -324,6 +336,12 @@ export default function View3D(props: { result: CutResult | null; job: JobSettin
           </label>
         ))}
       </div>
+      {allowed.surface && chosen.surface && (
+        <div className="legend3d">
+          <span className="swatch" style={{ background: 'var(--rootcar)' }} /> cut OK
+          <span className="swatch" style={{ background: 'var(--warn)', marginLeft: 8 }} /> has a warning
+        </div>
+      )}
 
       {canPlay && (
       <div className="playback">

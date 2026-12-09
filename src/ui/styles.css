@@ -269,3 +269,14 @@ table.contours select { width: 100%; }
 .pair-chips button { display: inline-flex; align-items: center; gap: 4px; }
 .pair-chips button.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: 0 0 0 1px var(--accent); }
 .insert-bar { align-items: center; }
+
+/* ---- Preview: problem list ---- */
+.issue-list { display: grid; gap: 4px; }
+button.issue { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; text-align: left; width: 100%; border: 1px solid transparent; font: inherit; cursor: pointer; }
+button.issue:disabled { cursor: default; opacity: 1; }
+button.issue.active { border-color: var(--warn); }
+button.issue .issue-go { flex: none; font-size: 11px; text-decoration: underline; }
+.stock-view svg { cursor: default; }
+.stock-view svg:active { cursor: default; }
+.stock-view .layers { left: 8px; right: auto; }
+.legend3d { position: absolute; top: 48px; right: 8px; display: flex; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; }

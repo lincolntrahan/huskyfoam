@@ -69,6 +69,9 @@ interface Props {
   onCancelPick?: () => void;
   /** Insert at the point a jog ends: moves the rollback bar after that step and starts a pick. */
   onInsertAfter?: (step: number, pick: Pick) => void;
+  /** Review pages: outline where each warning is (moves and segments), the selected one picked out and framed. */
+  showIssues?: boolean;
+  selectedIssue?: number | null;
 }
 
 interface Box {
@@ -195,6 +198,45 @@ export function Preview2D(props: Props) {
   const fitKey = `${root.map((p) => p.pts.length).join(',')}|${tip.map((p) => p.pts.length).join(',')}|${layers.carriages}`;
   useEffect(() => setView(content), [fitKey]); // refit when the geometry or layer set changes
   const vb = view ?? content;
+
+  // ---- review: where each warning is, as face-path pieces, carriage-path pieces and profile segments
+  const issues = useMemo(() => {
+    if (!props.showIssues || !result) return [];
+    const path = result.path;
+    const all = [result.start, ...result.moves];
+    return result.warnings.map((w) => {
+      const face = (w.path ?? []).filter((j) => j > 0 && j < path.length).map((j) => ({ r: [path[j - 1].r, path[j].r], t: [path[j - 1].t, path[j].t] }));
+      const car = (w.path ?? [])
+        .map((j) => result.pathMove[j] ?? -1)
+        .filter((m) => m >= 0 && m < result.moves.length)
+        .map((m) => ({ left: [all[m].left, all[m + 1].left], right: [all[m].right, all[m + 1].right] }));
+      const segs = (w.segs ?? []).flatMap((k) =>
+        result.pairs.flatMap((pr) => {
+          const st = pr.kerfStations.filter((x, i, a) => x.seg === k || (i > 0 && a[i - 1].seg === k));
+          return st.length > 1 ? [{ r: st.map((x) => x.r), t: st.map((x) => x.t) }] : [];
+        }),
+      );
+      return { face, car, segs };
+    });
+  }, [props.showIssues, result]);
+  const selIssue = props.selectedIssue ?? null;
+  // frame the selected warning
+  useEffect(() => {
+    if (selIssue === null) return;
+    const it = issues[selIssue];
+    if (!it) return;
+    const lists: Vec2[][] = [];
+    for (const f of it.face) lists.push(showR ? f.r : [], showT ? f.t : []);
+    for (const g of it.segs) lists.push(showR ? g.r : [], showT ? g.t : []);
+    if (layers.carriages) for (const c of it.car) lists.push(showLeft ? c.left : [], showRight ? c.right : []);
+    const b = boundsOf(lists);
+    if (!b) return;
+    // not tighter than a fifth of the whole job, so there is context around it
+    const min = content ? Math.max(content.w, content.h) / 5 : 0;
+    const grow = (v: number, size: number) => (size < min ? v - (min - size) / 2 : v);
+    setView({ x: grow(b.x, b.w), y: grow(b.y, b.h), w: Math.max(b.w, min), h: Math.max(b.h, min) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selIssue]);
 
   const [menu, setMenu] = useState<Menu | null>(null);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -738,6 +780,21 @@ export function Preview2D(props: Props) {
                 </g>
               );
             })}
+          {issues.map((it, n) => {
+            const sel = selIssue === n;
+            if (selIssue !== null && !sel) return null;
+            const w = sel ? 6 : 4;
+            const line = (key: string, list: Vec2[], width: number, opacity = 0.85) => (
+              <polyline key={key} points={pts(list)} stroke="var(--warn)" strokeWidth={width} opacity={opacity} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            );
+            return (
+              <g key={`issue${n}`} filter={sel ? 'url(#glow)' : undefined} pointerEvents="none">
+                {it.face.flatMap((f, i) => [showR ? line(`fr${i}`, f.r, w) : null, showT ? line(`ft${i}`, f.t, w * 0.7, 0.6) : null])}
+                {it.segs.flatMap((g, i) => [showR ? line(`sr${i}`, g.r, w) : null, showT ? line(`st${i}`, g.t, w * 0.7, 0.6) : null])}
+                {layers.carriages && it.car.flatMap((c, i) => [showLeft ? line(`cl${i}`, c.left, w * 0.6, 0.7) : null, showRight ? line(`cr${i}`, c.right, w * 0.6, 0.7) : null])}
+              </g>
+            );
+          })}
           {/* jog nodes: click where a jog ends to insert after it */}
           {edit.plan &&
             layers.plan &&

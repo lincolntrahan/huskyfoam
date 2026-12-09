@@ -63,9 +63,10 @@ const same = (a: FacePt, b: FacePt) => dist(a.r, b.r) <= GAP_TOL && dist(a.t, b.
 
 /**
  * Walk the plan. `safeY`: the safe jog height above the block (for 'above' points and jogs
- * over the block); defaults to home's height.
+ * over the block); defaults to home's height. `minorCutIn`: how far 'approach' points sit from
+ * their split.
  */
-export function walkPlan(plan: CutPlan, loop: OffsetLoop, home: Vec2, topo?: Topo, safeY = home.y): WalkResult {
+export function walkPlan(plan: CutPlan, loop: OffsetLoop, home: Vec2, topo?: Topo, safeY = home.y, minorCutIn = 0): WalkResult {
   const { corners, bodies } = loop;
   const t = asTopology(topo ?? bodies.length);
   const n = t.segs;
@@ -93,6 +94,24 @@ export function walkPlan(plan: CutPlan, loop: OffsetLoop, home: Vec2, topo?: Top
         if (!c) throw new Error(`Plan step ${i + 1} refers to split ${p.split + 1}, which doesn't exist.`);
         const at = p.corner === 'last' ? c[c.length - 1] : c[0];
         return { r: { x: at.r.x, y: safeY }, t: { x: at.t.x, y: safeY } };
+      }
+      case 'approach': {
+        const c = corners[p.split];
+        if (!c) throw new Error(`Plan step ${i + 1} refers to split ${p.split + 1}, which doesn't exist.`);
+        const at = p.corner === 'last' ? c[c.length - 1] : c[0];
+        let v: Vec2;
+        let len = Math.max(0, minorCutIn);
+        if (p.dir === 'up') {
+          v = { x: 0, y: 1 };
+          // never above the safe height the plunge starts from
+          len = Math.max(0, Math.min(len, safeY - at.r.y, safeY - at.t.y));
+        } else if (p.dir === 'home') {
+          // the full length even when a face's split is nearer home's X than that: the major
+          // cut-in then moves that face back a little while the other catches up
+          v = { x: Math.sign(home.x - (at.r.x + at.t.x) / 2) || -1, y: 0 };
+        } else v = { x: p.dir === 'front' ? -1 : 1, y: 0 };
+        const move = (q: Vec2) => ({ x: q.x + v.x * len, y: q.y + v.y * len });
+        return { r: move(at.r), t: move(at.t) };
       }
       case 'level': {
         const c = corners[p.split];

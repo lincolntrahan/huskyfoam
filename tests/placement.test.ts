@@ -32,14 +32,18 @@ describe('automatic placement', () => {
     expect(Math.min(...ys)).toBeCloseTo(0.75, 9);
   });
 
-  it('pushes the part toward X = 0 until a carriage would go past it', () => {
+  it('pushes the part toward X = 0 until a carriage would go past it, then out to a whole inch', () => {
+    const p = place(job());
     const res = cut(job());
     expect(res.errors).toEqual([]);
     const xs = res.moves.flatMap((m) => [m.left.x, m.right.x]);
     expect(Math.min(...xs)).toBeGreaterThan(-1e-9);
-    // something actually touches X = 0 besides home
+    // the front sits on a whole inch, and one inch closer would put a carriage past X = 0
+    const front = Math.min(...res.profilePts.root.map((q) => q.x), ...res.profilePts.tip.map((q) => q.x));
+    const ox = p.block.w > 0 ? p.block.x : front;
+    expect(Math.abs(ox - Math.round(ox))).toBeLessThan(1e-9);
     const cutXs = res.moves.filter((m) => !m.lead).flatMap((m) => [m.left.x, m.right.x]);
-    expect(Math.min(...cutXs)).toBeCloseTo(0, 9);
+    expect(Math.min(...cutXs)).toBeLessThan(1);
   });
 
   it('keeps the profiles where they are relative to each other', () => {
@@ -205,11 +209,11 @@ describe('setback from X = 0', () => {
   });
 
   it('follows the setting', () => {
-    // with no setback the kerf in front of the profile is what reaches X = 0
+    // with no setback the kerf in front of the profile would pass X = 0, so the front goes out to 1 in
     const zero = straight({ setback: 0 }).p;
-    const cut = generateCut(root, root, zero, machine).moves.filter((m) => !m.lead).flatMap((m) => [m.left.x, m.right.x]);
-    expect(Math.min(...cut)).toBeCloseTo(0, 9);
-    expect(frontOf(zero)).toBeLessThan(0.1);
+    const cut = generateCut(root, root, zero, machine).moves.flatMap((m) => [m.left.x, m.right.x]);
+    expect(Math.min(...cut)).toBeGreaterThan(-1e-9);
+    expect(frontOf(zero)).toBeCloseTo(1, 9);
     expect(frontOf(straight({ setback: 2.5 }).p)).toBeCloseTo(2.5, 9);
   });
 
@@ -219,5 +223,6 @@ describe('setback from X = 0', () => {
     const cutXs = res.moves.filter((m) => !m.lead).flatMap((m) => [m.left.x, m.right.x]);
     expect(Math.min(...cutXs)).toBeGreaterThan(-1e-9);
     expect(p.block.x).toBeGreaterThanOrEqual(1 - 1e-9);
+    expect(Math.abs(p.block.x - Math.round(p.block.x))).toBeLessThan(1e-9);
   });
 });
