@@ -53,7 +53,7 @@ You only arrange the profiles relative to each other (on *Arrange Profiles*). Wh
 
 - **Along the wire**: measure from **either** carriage to its profile. Typing the left gap fills in the right one (right = carriage spacing − profile distance − left), and the other way round. **Root profile on** picks which carriage cuts the root DXF.
 - **Height above floor**: the lowest point of either profile sits this far above Y = 0. The default is 0.25 in. On a part with a steep slope between the profiles the carriages go lower than the profiles; if they would pass the machine's Y travel limit, the profiles are raised just enough to keep them in, and the page says how high they ended up.
-- **X**: the block's front face (or the profiles' front, with no block) sits the **setback** (default 1 in) from X = 0, so the vertical jogs up from home clear the foam. A swept or tapered part goes further back if a carriage would otherwise pass the X travel limit.
+- **X**: the block's front face (or the profiles' front, with no block) sits the **setback** (default 1 in) from X = 0, so the vertical jogs up from home clear the foam. A swept or tapered part goes further back if a carriage would otherwise pass the X travel limit, to the nearest whole inch (25 mm) from X = 0 that keeps it in travel, so the block is easy to set.
 - **Foam block**: its width (along the chord), height and length (along the wire). Three dropdowns place it around the profiles:
   - along the wire: profiles centred, or the left/right profile on that block face;
   - along the chord: profiles centred, or against the −X or +X side;
