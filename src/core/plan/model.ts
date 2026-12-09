@@ -22,7 +22,17 @@ export type PlanPoint =
    * Straight above split k's kerf point (on each face) at the safe jog height: where a plunge
    * into an inner contour starts and ends. `corner: 'last'` as for 'level'.
    */
-  | { kind: 'above'; split: number; corner?: 'last' };
+  | { kind: 'above'; split: number; corner?: 'last' }
+  /**
+   * The minor cut-in / cut-out point: split k's kerf point moved the same distance (the job's
+   * minor cut-in length) the same way on both faces, so the line between it and the split is a
+   * pure translation of the wire. Both carriages then move at the same speed next to the part,
+   * and the wire's change of angle (the major cut-in) happens further out. `dir`: 'home' = along
+   * X towards home, 'front' = −X, 'aft' = +X, 'up' = +Y. `corner: 'last'` as for 'level'.
+   */
+  | { kind: 'approach'; split: number; dir: ApproachDir; corner?: 'last' };
+
+export type ApproachDir = 'home' | 'front' | 'aft' | 'up';
 
 export type Speed = 'cut' | 'jog';
 

@@ -22,7 +22,6 @@ interface Props {
   pair: number | null;
   onPair: (p: number | null) => void;
   onTemplate: (t: PairTemplate) => void;
-  onSequenceAll: () => void;
   onClear: () => void;
   /** Steps from this index on are rolled back (hidden); steps.length = the bar is at the bottom. */
   bar: number;
@@ -68,6 +67,8 @@ function describePoint(id: string, plan: CutPlan): string {
       return `home X at split ${p.split + 1} height`;
     case 'above':
       return `above split ${p.split + 1}`;
+    case 'approach':
+      return `minor cut-in point of split ${p.split + 1}`;
   }
 }
 
@@ -80,6 +81,10 @@ function describe(step: PlanStep, plan: CutPlan, t: Topo): string {
   }
   if (step.kind === 'jog') return `Jog ${step.route === 'over' ? 'over the block ' : ''}to ${describePoint(step.to, plan)}`;
   const [a, b] = [plan.points[step.from], plan.points[step.to]];
+  if (b?.kind === 'approach' && a?.kind !== 'split') return `Major cut in towards split ${b.split + 1}`;
+  if (a?.kind === 'approach' && b?.kind === 'split') return `Minor cut in to split ${b.split + 1} (straight, wire angle held)`;
+  if (a?.kind === 'split' && b?.kind === 'approach') return `Minor cut out from split ${a.split + 1} (straight, wire angle held)`;
+  if (a?.kind === 'approach') return `Major cut out from split ${a.split + 1}`;
   if (a?.kind === 'above' && b?.kind === 'split') return `Plunge down to split ${b.split + 1}`;
   if (a?.kind === 'split' && b?.kind === 'above') return `Back up from split ${a.split + 1}`;
   if (a?.kind === 'level' && b?.kind === 'split') return `Lead in across to split ${b.split + 1}`;
@@ -362,9 +367,6 @@ export function PlanPanel(props: Props) {
           ))}
         </div>
         <div className="row-buttons">
-          <button className="primary" onClick={props.onSequenceAll} title="Holes first (front to back, plunged in from above), then the outline, then home">
-            Sequence all
-          </button>
           <button className="danger" disabled={!steps.length} onClick={props.onClear}>
             Clear sequence
           </button>

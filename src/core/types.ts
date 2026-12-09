@@ -167,4 +167,10 @@ export interface JobSettings {
   plan: CutPlan | null;
   /** How far above the block (or the profiles, with no block) jogs over the block travel. */
   jogClearance: number;
+  /**
+   * Length of the minor cut-in / cut-out: the last stretch into the part (and first out of it)
+   * where the wire slides straight without changing angle, so both carriages move at the same
+   * speed next to the part. The major cut-in does the turning and stops this far out.
+   */
+  minorCutIn: number;
 }

@@ -9,7 +9,7 @@ import type { CutPlan } from '../core/plan/model';
 import { remapSegmentMap } from '../core/plan/remap';
 import { type Rect } from '../core/plan/templates';
 import { clonePlan, emptyPlan, HOME, stepEndRef, type PlanPoint } from '../core/plan/model';
-import { applyPairTemplate, insertCutPath, insertJog, insertSegment, sequenceAll, type PairTemplate } from '../core/plan/tree';
+import { applyPairTemplate, insertCutPath, insertJog, insertSegment, type PairTemplate } from '../core/plan/tree';
 import type { Pick } from './PlanPanel';
 import { defaultJob } from '../core/presets';
 import type { SyncEdit } from '../core/sync/edit';
@@ -21,6 +21,8 @@ import { download, MachineEditor, MaterialEditor } from './PresetEditor';
 import { DxfPicker } from './DxfPicker';
 import { Preview2D, type Layers, type Sides } from './Preview2D';
 import { Stepper } from './Stepper';
+import { stockEdit, stockSpecFor, StockTrimPanel, StockTrimView } from './StockTrim';
+import { stockTrim, type StockTrimSpec } from '../core/cut/stockTrim';
 import { STEPS, stagesUpTo, stepStates, type StepId } from './steps';
 import { usePresets } from './usePresets';
 
@@ -67,6 +69,10 @@ export function App() {
   const [barId, setBarId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  /** Trim Stock: values typed on the page (the rest follow the job). */
+  const [trimEdits, setTrimEdits] = useState<Partial<StockTrimSpec>>({});
+  /** Preview: the warning picked out on the 2D canvas. */
+  const [selectedIssue, setSelectedIssue] = useState<number | null>(null);
 
   const patch = (p: Partial<JobSettings>) => setJob((j) => ({ ...j, ...p }));
   const applyMaterial = (mat: MaterialPreset) => {
@@ -143,6 +149,12 @@ export function App() {
       releasePart();
     }
   };
+  const trimSpec = stockSpecFor(placed, machine, trimEdits);
+  const trimRes = useMemo(
+    () => stockTrim(trimSpec, machine, { wireWatts: job.wireWatts, wireDiameter: job.wireDiameter }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify(trimSpec), machine, job.wireWatts, job.wireDiameter],
+  );
   const plan: CutPlan | null = result?.plan ?? null;
   const steps = plan?.steps ?? [];
   const barIndex = barId ? (steps.findIndex((s) => s.id === barId) + 1 || steps.length + 1) - 1 : steps.length;
@@ -162,18 +174,6 @@ export function App() {
   const applyTemplate = (t: PairTemplate) => {
     if (selectedPair === null || !result) return;
     patch({ plan: applyPairTemplate(job.plan, topoOf(), selectedPair, t, barIndex, leTeInput()) });
-    setSelectedStep(null);
-  };
-  const doSequenceAll = () => {
-    if (!result) return;
-    // holes front to back (by their start split's X on the root face)
-    const order = result.pairs
-      .map((pr, i) => ({ i, x: result.splitPts.root[pr.split0]?.x ?? 0 }))
-      .filter((p) => p.i > 0)
-      .sort((a, b) => a.x - b.x)
-      .map((p) => p.i);
-    patch({ plan: sequenceAll(topoOf(), order) });
-    setBarId(null);
     setSelectedStep(null);
   };
   /** Insert-at-the-bar picks from the canvas. */
@@ -214,6 +214,7 @@ export function App() {
     setLayers(STEPS.find((s) => s.id === id)!.layers);
     if (id === 'preview') setView3d(true);
     setSelectedStep(null);
+    setSelectedIssue(null);
   };
   // if what you're looking at becomes locked (e.g. a profile was replaced), fall back to the last open page
   useEffect(() => {
@@ -361,7 +362,6 @@ export function App() {
     selectedPair,
     setSelectedPair,
     applyTemplate,
-    sequenceAll: doSequenceAll,
     clearSequence: () => {
       patch({ plan: emptyPlan() });
       setBarId(null);
@@ -374,6 +374,12 @@ export function App() {
     jogHome: () => patch({ plan: insertJog(planNow(), insertIndex, 'home') }),
     baseName,
     setNotice,
+    selectedIssue: selectedIssue !== null && selectedIssue < (result?.warnings.length ?? 0) ? selectedIssue : null,
+    selectIssue: (i) => {
+      setSelectedIssue(i);
+      if (i !== null) setView3d(false);
+    },
+    view3d,
     resetProject: () => {
       if (!rootFile && !tipFile) return startFresh();
       if (window.confirm('Reset the project? This clears both profiles and every job setting. Your saved machine and material presets are kept.')) startFresh();
@@ -431,6 +437,16 @@ export function App() {
             {page === 'import' && <ImportPage {...ctx} />}
             {page === 'setup' && <SetupPage {...ctx} />}
             {page === 'transform' && <TransformPage {...ctx} />}
+            {page === 'trim' && (
+              <StockTrimPanel
+                spec={trimSpec}
+                res={trimRes}
+                units={machine.units}
+                edited={Object.keys(trimEdits).length > 0}
+                onChange={(p) => setTrimEdits((e) => stockEdit(job, e, p))}
+                onReset={() => setTrimEdits({})}
+              />
+            )}
             {page === 'segment' && <SegmentPage {...ctx} />}
             {page === 'sequence' && <SequencePage {...ctx} />}
             {page === 'preview' && <PreviewPage {...ctx} />}
@@ -450,7 +466,7 @@ export function App() {
 
         <div className="workspace">
           <div style={{ position: 'relative', minHeight: 0, display: 'grid' }}>
-            {page !== 'import' && (
+            {page !== 'import' && page !== 'trim' && (
             <div className="segmented view-toggle" role="group" aria-label="2D or 3D view">
               <button className={!view3d ? 'active' : ''} aria-pressed={!view3d} onClick={() => setView3d(false)}>
                 2D
@@ -460,7 +476,9 @@ export function App() {
               </button>
             </div>
             )}
-            {view3d && page !== 'import' ? (
+            {page === 'trim' ? (
+              <StockTrimView spec={trimSpec} res={trimRes} units={machine.units} />
+            ) : view3d && page !== 'import' ? (
               <Suspense fallback={<div className="canvas-wrap"><div className="empty">Loading 3D view…</div></div>}>
                 <View3D result={visible} job={placed} machine={machine} mode={page} />
               </Suspense>
@@ -533,9 +551,11 @@ export function App() {
               onSelectStep={setSelectedStep}
               sides={sides}
               rootSide={job.rootSide}
+              showIssues={page === 'preview' || page === 'export'}
+              selectedIssue={page === 'preview' && selectedIssue !== null && selectedIssue < (result?.warnings.length ?? 0) ? selectedIssue : null}
             />
             )}
-            {!view3d && page !== 'import' && (
+            {!view3d && page !== 'import' && page !== 'trim' && (
             <div className="layers">
               <div className="segmented" role="group" aria-label="Which face to show">
                 {(
@@ -568,7 +588,7 @@ export function App() {
           </div>
 
           <div className="status" ref={statusRef} style={statusHeight === null ? undefined : { height: statusHeight, boxSizing: 'border-box' }}>
-            {result && page !== 'import' && (
+            {result && page !== 'import' && page !== 'trim' && (
               <div className="stats">
                 <span>
                   Segments <b>{result.stats.segments}</b>

@@ -8,15 +8,16 @@ Everything runs in the browser, so files never leave your computer. See [docs/SP
 
 ## Using it
 
-The app walks you through seven pages:
+The app walks you through eight pages:
 
 1. **Import Geometry**: open the **root** and **tip** DXFs, or click **Load V-tail example**.
 2. **Arrange Profiles**: set the distance between the profiles and how they sit relative to each other (twist, scale, move, flip).
-   - *Stock generation…* trims a raw board to that distance. Lay the board turned 90° (its future left and right faces at the front and back), confirm the length and thickness, and set how far back from X = 0 it sits, how much to trim off the front and how far the wire steps back before cutting up. The wire cuts down the front, pulls out, jogs over the board, cuts down the back, steps back into the waste and cuts up, so the kept face is cut once; each cut runs half a kerf into the waste. Download the G-code from the dialog.
 3. **Place in Machine**: pick the machine and material, say where the profiles are along the wire, how high above the floor, and the foam block.
-4. **Segment Profiles**: check that the numbered sync points line up (1 ↔ 1, 2 ↔ 2, …).
-5. **Sequence Cuts**: the order of the cut, run-outs and jogs.
-6. **Preview Cut Path** and 7. **Export G-Code**.
+4. **Trim Stock** (optional, never blocks the later pages): trims a raw board to the distance between the profiles. Lay the board turned 90° (its future left and right faces at the front and back), confirm the length and thickness (they follow the job until you change them), and set how far back from X = 0 it sits, how much to trim off the front and how far the wire steps back before cutting up. The wire cuts down the front, pulls out, jogs over the board, cuts down the back, steps back into the waste and cuts up, so the kept face is cut once; each cut runs half a kerf into the waste. The canvas shows the side view; download the G-code from the page.
+5. **Segment Profiles**: check that the numbered sync points line up (1 ↔ 1, 2 ↔ 2, …).
+6. **Sequence Cuts**: the order of the cut, run-outs and jogs.
+7. **Preview Cut Path**: in 3D each cut move's surface is green, or yellow when a warning applies to it. In 2D the moves and segments each warning is about are outlined in yellow; pick a warning in the *Problems* list to frame just that one.
+8. **Export G-Code**.
 
 Preview controls: scroll to zoom, drag to pan, double-click to re-fit.
 
@@ -52,7 +53,7 @@ You only arrange the profiles relative to each other (on *Arrange Profiles*). Wh
 
 - **Along the wire**: measure from **either** carriage to its profile. Typing the left gap fills in the right one (right = carriage spacing − profile distance − left), and the other way round. **Root profile on** picks which carriage cuts the root DXF.
 - **Height above floor**: the lowest point of either profile sits this far above Y = 0. The default is 0.25 in. On a part with a steep slope between the profiles the carriages go lower than the profiles; if they would pass the machine's Y travel limit, the profiles are raised just enough to keep them in, and the page says how high they ended up.
-- **X**: the block's front face (or the profiles' front, with no block) sits the **setback** (default 1 in) from X = 0, so the vertical jogs up from home clear the foam. A swept or tapered part goes further back if a carriage would otherwise pass the X travel limit.
+- **X**: the block's front face (or the profiles' front, with no block) sits the **setback** (default 1 in) from X = 0, so the vertical jogs up from home clear the foam. A swept or tapered part goes further back if a carriage would otherwise pass the X travel limit, to the nearest whole inch (25 mm) from X = 0 that keeps it in travel, so the block is easy to set.
 - **Foam block**: its width (along the chord), height and length (along the wire). Three dropdowns place it around the profiles:
   - along the wire: profiles centred, or the left/right profile on that block face;
   - along the chord: profiles centred, or against the −X or +X side;
@@ -115,7 +116,7 @@ The canvas shows each profile's chord line with LE/TE labels and a cross at the 
 - **Templates, one pair at a time**: pick a pair (its chip, or click it on the canvas), then a template. Its steps go in a folder named for the pair; applying another template to the same pair replaces that folder in place.
   - **Holes** (*Loop*, *Loop (reverse)*): jog over the block to straight above the hole's start, cut straight down to it, round the hole, and straight back up. Open lines go along and back.
   - **The outline** (*Loop*, *Loop (reverse)*, *LE→TE top & bottom*): straight up from home to the start's height and across to it; the reverse on the way out. LE→TE cuts the upper surface LE→TE, jogs back over the block, then the lower surface.
-- **Sequence all** does every hole first (front to back), then the outline, then a jog home.
+  - **Major and minor cut-in**: every way into the part is two cut lines. The *major cut-in* turns the wire to the part's angle and stops the *minor cut-in length* (Jog & run-out settings, default 0.5 in) short of the start; the *minor cut-in* then slides the wire straight onto the start without turning it. Turning the wire on a tapered or swept part makes one carriage race while the other crawls, and the speed cap then slows the wire in the foam; doing that away from the part keeps the slow, wide kerf off the LE / TE. Both carriages move at the same speed on the minor cut-in. Leaving the part mirrors it, and plunges into holes do the same vertically. Re-apply a template to get this on a plan made before it existed.
 - **Jogs** start wherever the wire is, and by default go **over the block**: up to the jog clearance above the block, across, and down. So moving things around never leaves a gap. Click *over* on a jog step to make it a direct move.
 - **The step list is a tree**: drag steps and folders to reorder them, drop a step on a folder's name to put it in, and rename (double-click), un-folder (⇱) or delete folders.
 - **Rollback bar**: drag it up the list to see the cut only up to that point (2D, 3D and playback). Steps below it are greyed out. Export always writes the whole sequence.

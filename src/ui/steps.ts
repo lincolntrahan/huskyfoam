@@ -1,13 +1,15 @@
 import type { CutResult, Stage } from '../core/cut/pipeline';
 import type { Layers } from './Preview2D';
 
-export type StepId = 'import' | 'setup' | 'transform' | 'segment' | 'sequence' | 'preview' | 'export';
+export type StepId = 'import' | 'setup' | 'transform' | 'trim' | 'segment' | 'sequence' | 'preview' | 'export';
 
 export interface StepDef {
   id: StepId;
   label: string;
-  /** Problem stages this page owns. */
+  /** Problem stages this page owns (null: none of its own). */
   stage: Stage | null;
+  /** Optional page: never blocks the pages after it. */
+  optional?: boolean;
   /** Canvas layers switched on when you arrive at the page (you can still toggle them). */
   layers: Layers;
 }
@@ -18,6 +20,7 @@ export const STEPS: StepDef[] = [
   { id: 'import', label: 'Import Geometry', stage: 'import', layers: L(true, false, false, false) },
   { id: 'transform', label: 'Arrange Profiles', stage: 'transform', layers: L(true, false, false, false) },
   { id: 'setup', label: 'Place in Machine', stage: 'setup', layers: L(true, true, false, true) },
+  { id: 'trim', label: 'Trim Stock', stage: null, optional: true, layers: L(false, false, false, false) },
   { id: 'segment', label: 'Segment Profiles', stage: 'segment', layers: L(true, false, false, false) },
   { id: 'sequence', label: 'Sequence Cuts', stage: 'sequence', layers: L(true, true, true, false) },
   { id: 'preview', label: 'Preview Cut Path', stage: 'path', layers: L(true, true, true, true) },
@@ -28,8 +31,10 @@ const STAGE_ORDER: Stage[] = ['import', 'transform', 'setup', 'segment', 'sequen
 
 /** Problem stages to show on a page: its own and every earlier one (Export shows everything). */
 export function stagesUpTo(step: StepId): Set<Stage> {
-  const def = STEPS.find((s) => s.id === step)!;
-  const last = def.stage ? STAGE_ORDER.indexOf(def.stage) : STAGE_ORDER.length - 1;
+  const i = STEPS.findIndex((s) => s.id === step);
+  // a page without stages of its own shows those of the last page before it that has some (Export: all)
+  const def = step === 'export' ? null : STEPS.slice(0, i + 1).reverse().find((s) => s.stage);
+  const last = def?.stage ? STAGE_ORDER.indexOf(def.stage) : STAGE_ORDER.length - 1;
   return new Set(STAGE_ORDER.slice(0, last + 1));
 }
 
@@ -61,6 +66,9 @@ export function stepStates(opts: { haveProfiles: boolean; importWarnings: number
     if (step.id === 'import') {
       bad = !opts.haveProfiles;
       warn = opts.importWarnings > 0;
+    } else if (step.optional) {
+      bad = false;
+      warn = false;
     } else if (step.id === 'export') {
       bad = !result?.ok;
       warn = (result?.warnings.length ?? 0) > 0;

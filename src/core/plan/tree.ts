@@ -45,6 +45,12 @@ function ensureHomeJog(p: CutPlan) {
  * The steps that cut pair `pair` with a template, added to `p` (points and ids are created in
  * it). They start with a jog over the block to where the cut begins, so they connect to
  * whatever comes before.
+ *
+ * Every way into and out of the part is two cut lines: a major cut-in that changes the wire's
+ * angle and ends the minor cut-in length short of the split (an 'approach' point), then a minor
+ * cut-in that slides the wire straight onto the split without turning it, so both carriages
+ * move at the same speed next to the part (no slow side dwelling at the leading or trailing
+ * edge). Leaving mirrors it.
  */
 function pairSteps(p: CutPlan, t: Topology, pair: number, tpl: PairTemplate, leTe?: LeTeInput): PlanStep[] {
   const c = t.contours[pair];
@@ -82,10 +88,26 @@ function pairSteps(p: CutPlan, t: Topology, pair: number, tpl: PairTemplate, leT
     const body = src.steps.slice(1, -1);
     const first = body[0];
     if (first?.kind === 'line') jog(ids.get(first.from)!);
-    for (const s of body) {
+    body.forEach((s, bi) => {
       if (s.kind === 'segment') seg(s.seg, s.reversed);
-      else if (s.kind === 'line') steps.push({ id: stepId('l'), kind: 'line', from: ids.get(s.from)!, to: ids.get(s.to)!, speed: s.speed });
-    }
+      else if (s.kind === 'line') {
+        const [from, to] = [ids.get(s.from)!, ids.get(s.to)!];
+        const [a, b] = [src.points[s.from], src.points[s.to]];
+        if (s.speed === 'cut' && a?.kind === 'free' && b?.kind === 'split') {
+          // run in at the LE from the front: major cut-in, then minor straight onto the split
+          const nx = body[bi + 1];
+          const ap = point('n', { kind: 'approach', split: b.split, dir: 'front', ...(nx?.kind === 'segment' && nx.reversed ? { corner: 'last' as const } : {}) });
+          line(from, ap);
+          line(ap, to);
+        } else if (s.speed === 'cut' && a?.kind === 'split' && b?.kind === 'free') {
+          // run out at the TE: minor straight off the split, then major out to the free point
+          const pv = body[bi - 1];
+          const ap = point('n', { kind: 'approach', split: a.split, dir: 'aft', ...(pv?.kind === 'segment' && pv.reversed ? { corner: 'last' as const } : {}) });
+          line(from, ap);
+          line(ap, to);
+        } else steps.push({ id: stepId('l'), kind: 'line', from, to, speed: s.speed });
+      }
+    });
     return steps;
   }
 
@@ -96,24 +118,35 @@ function pairSteps(p: CutPlan, t: Topology, pair: number, tpl: PairTemplate, leT
     const corner = reversed ? { corner: 'last' as const } : {};
     const lin = point('v', { kind: 'level', split: first, ...corner });
     const lout = point('v', { kind: 'level', split: last, ...corner });
+    const ain = point('n', { kind: 'approach', split: first, dir: 'home', ...corner });
+    const aout = point('n', { kind: 'approach', split: last, dir: 'home', ...corner });
     jog(lin);
-    line(lin, split(first));
+    line(lin, ain);
+    line(ain, split(first));
     for (const g of reversed ? segs.slice().reverse() : segs) seg(g, reversed);
-    line(split(last), lout);
+    line(split(last), aout);
+    line(aout, lout);
     return steps;
   }
 
   // an inner contour: plunge straight down from above its start, cut round (or along and back), and back up
   const start = c.split0;
-  const above = point('a', { kind: 'above', split: start, ...(reversed && c.closed ? { corner: 'last' as const } : {}) });
+  const inCorner = reversed && c.closed ? { corner: 'last' as const } : {};
+  // an open contour comes back reversed, so it ends on the far side of its start corner
+  const outCorner = reversed || !c.closed ? { corner: 'last' as const } : {};
+  const above = point('a', { kind: 'above', split: start, ...inCorner });
+  const ain = point('n', { kind: 'approach', split: start, dir: 'up', ...inCorner });
+  const aout = point('n', { kind: 'approach', split: start, dir: 'up', ...outCorner });
   jog(above);
-  line(above, split(start));
+  line(above, ain);
+  line(ain, split(start));
   if (c.closed) for (const g of reversed ? segs.slice().reverse() : segs) seg(g, reversed);
   else {
     for (const g of segs) seg(g, false);
     for (const g of segs.slice().reverse()) seg(g, true);
   }
-  line(split(start), above);
+  line(split(start), aout);
+  line(aout, above);
   return steps;
 }
 
@@ -170,7 +203,7 @@ export function stepPair(plan: CutPlan, t: Topo, i: number): number {
   if (g?.pair !== undefined) return g.pair;
   for (const id of s.kind === 'line' ? [s.to, s.from] : [s.to]) {
     const p = plan.points[id];
-    if (p && (p.kind === 'split' || p.kind === 'above' || p.kind === 'level')) return contourOfSplit(topo, p.split);
+    if (p && (p.kind === 'split' || p.kind === 'above' || p.kind === 'level' || p.kind === 'approach')) return contourOfSplit(topo, p.split);
   }
   return -1;
 }

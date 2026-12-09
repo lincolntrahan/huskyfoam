@@ -420,10 +420,7 @@ Libraries:
 *Starting state*
 - A new job's plan is **empty**. The canvas draws each contour pair in its pair colour (the same colours as on Import), and nothing is cut yet.
 - Sequence Cuts reports *"Nothing sequenced yet"* as an error until every pair is cut, so Preview and Export stay locked until then.
-- **Sequence all** builds the default in one click:
-  - every inner pair first, in order along the chord, each with a vertical plunge;
-  - then the outline as a Loop;
-  - jogs between them, and a final jog home.
+- ~~**Sequence all** built the default in one click~~ (button removed; `sequenceAll` stays in the core for tests).
 - Older projects (saved with no plan, which meant "the default loop") still open with that loop, so their G-code doesn't change.
 
 *Templates, applied to one pair at a time*

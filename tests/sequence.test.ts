@@ -219,3 +219,88 @@ describe('step colours', () => {
     });
   });
 });
+
+describe('major and minor cut-in', () => {
+  /** The face moves made by the plan step whose description matches, as root / tip deltas. */
+  const stepMoves = (res: CutResult, step: number) => {
+    const out: { dr: Vec2; dt: Vec2 }[] = [];
+    res.path.forEach((p, j) => {
+      if (j === 0 || p.step !== step || p.speed === 'gap' || res.pathMove[j] < 0) return;
+      const q = res.path[j - 1];
+      out.push({ dr: { x: p.r.x - q.r.x, y: p.r.y - q.r.y }, dt: { x: p.t.x - q.t.x, y: p.t.y - q.t.y } });
+    });
+    return out;
+  };
+  const approachLines = (plan: CutPlan) =>
+    plan.steps.flatMap((s, i) => (s.kind === 'line' && (plan.points[s.from]?.kind === 'approach' || plan.points[s.to]?.kind === 'approach') ? [i] : []));
+
+  for (const tpl of ['loop', 'loop-reverse', 'le-te'] as const) {
+    it(`${tpl}: the last stretch into and first out of the outline slides the wire without turning it`, () => {
+      const leTe = { splits: base.splitPts.root.slice(0, base.pairs[0].sync.root.length), block: job(null).block, clearance: 0.5 };
+      const plan = applyPairTemplate(emptyPlan(), topo, 0, tpl, 0, leTe);
+      const res = cut(plan);
+      const lines = approachLines(plan);
+      // each way in and out has a major and a minor line
+      expect(lines.length).toBe(tpl === 'le-te' ? 8 : 4);
+      const minors = lines.filter((i) => {
+        const s = plan.steps[i];
+        return s.kind === 'line' && (plan.points[s.from]?.kind === 'split' || plan.points[s.to]?.kind === 'split');
+      });
+      expect(minors.length).toBe(lines.length / 2);
+      for (const i of minors) {
+        const m = stepMoves(res, i);
+        expect(m.length).toBe(1);
+        // root and tip move by the same vector: the wire keeps its angle, both carriages move alike
+        expect(m[0].dr.x).toBeCloseTo(m[0].dt.x, 9);
+        expect(m[0].dr.y).toBeCloseTo(m[0].dt.y, 9);
+        expect(Math.hypot(m[0].dr.x, m[0].dr.y)).toBeCloseTo(job(null).minorCutIn, 9);
+      }
+      expect(res.gaps).toEqual([]);
+    });
+  }
+
+  it('plunges into a hole the same way: major down, then minor straight down onto the split', () => {
+    const plan = applyPairTemplate(emptyPlan(), topo, 1, 'loop', 0);
+    const res = cut(plan);
+    const minors = approachLines(plan).filter((i) => {
+      const s = plan.steps[i];
+      return s.kind === 'line' && (plan.points[s.from]?.kind === 'split' || plan.points[s.to]?.kind === 'split');
+    });
+    expect(minors.length).toBe(2);
+    for (const i of minors) {
+      const [m] = stepMoves(res, i);
+      expect(m.dr.x).toBeCloseTo(0, 9);
+      expect(m.dt.x).toBeCloseTo(0, 9);
+      expect(m.dr.y).toBeCloseTo(m.dt.y, 9);
+      expect(Math.abs(m.dr.y)).toBeCloseTo(job(null).minorCutIn, 9);
+    }
+  });
+
+  it('a minor cut-in length of 0 puts the major cut-in straight onto the split', () => {
+    const plan = applyPairTemplate(emptyPlan(), topo, 0, 'loop', 0);
+    const j = job(plan);
+    j.minorCutIn = 0;
+    const res = generateCut(root, tip, j, machine);
+    expect(res.gaps).toEqual([]);
+    const ap = Object.keys(plan.points).find((id) => plan.points[id].kind === 'approach')!;
+    const minor = plan.steps.findIndex((s) => s.kind === 'line' && s.from === ap);
+    expect(stepMoves(res, minor)).toEqual([]);
+  });
+});
+
+describe('where warnings are', () => {
+  it('ties each speed-cap warning to the moves it is about', () => {
+    const res = cut(applyPairTemplate(emptyPlan(), topo, 0, 'loop', 0));
+    for (const w of res.warnings) {
+      for (const j of w.path ?? []) {
+        expect(j).toBeGreaterThan(0);
+        expect(j).toBeLessThan(res.path.length);
+      }
+    }
+    const capped = res.warnings.find((w) => /machine cap/.test(w.message));
+    if (capped) {
+      expect(capped.path!.length).toBeGreaterThan(0);
+      expect(capped.path!.every((j) => res.pathMove[j] >= 0)).toBe(true);
+    }
+  });
+});

@@ -14,7 +14,7 @@ export type AlignV = 'middle' | 'bottom' | 'top';
  *   otherwise go below its travel limit (a steep slope between the profiles);
  * - in X, the block's front face (or the profiles' front, with no block) sits `setback` past the
  *   X travel limit, so jogs up and down at home's X clear the block; further back if a carriage
- *   would otherwise go past the limit;
+ *   would otherwise go past the limit, then on the nearest whole inch (25 mm) from X = 0 that works;
  * - the block is placed around the profiles by the three alignments.
  */
 export interface Layout {
@@ -156,6 +156,17 @@ export function placeLayout(job: JobSettings, root: Profile[], tip: Profile[], m
         minY = Math.min(minY, c.left.y, c.right.y);
       }
     }
+    // the minor cut-in points sit out from the part (towards home), so they count too
+    const plan = first.plan;
+    if (plan) {
+      for (const p of first.path) {
+        const st = plan.steps[p.step];
+        if (p.speed === 'gap' || st?.kind !== 'line' || plan.points[st.to]?.kind !== 'approach') continue;
+        const c = project(p.r, p.t);
+        minX = Math.min(minX, c.left.x, c.right.x);
+        minY = Math.min(minY, c.left.y, c.right.y);
+      }
+    }
     if (!Number.isFinite(minX)) minX = b0.x0; // no cut yet (e.g. unmatched splits): use the outlines
     let dy = layout.floor - b0.y0;
     // never lower the part so far that a carriage passes its bottom travel limit
@@ -168,7 +179,15 @@ export function placeLayout(job: JobSettings, root: Profile[], tip: Profile[], m
     const front = bw > 0 && bh > 0 ? blockFor({ x: 0, y: 0 }).x : b0.x0;
     const setback = layout.setback ?? defaultSetback(machine);
     const x0 = machine.travel.x[0];
-    offset = { x: Math.max(x0 - minX, x0 + setback - front), y: dy };
+    const carriage = x0 - minX;
+    let ox = x0 + setback - front;
+    if (carriage > ox + 1e-9) {
+      // a carriage needs the part further back than the setback: put the front on the next whole
+      // inch (25 mm) out from X = 0 that keeps it in travel, so the block is easy to set
+      const step = machine.units === 'mm' ? 25 : 1;
+      ox = x0 + Math.ceil((front + carriage - x0) / step - 1e-9) * step - front;
+    }
+    offset = { x: ox, y: dy };
   }
 
   let block = blockFor(offset);
