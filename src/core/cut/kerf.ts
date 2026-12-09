@@ -61,9 +61,18 @@ function sideCorner(pts: Vec2[], i: number, h: number, isBoundary: boolean, clos
     const denom = Math.max(1 + dot(nIn, nOut), 0.1);
     q = add(p, scale(add(nIn, nOut), h / denom));
   } else {
-    // Smooth: offset along the averaged normal, scaled so the offset lines stay h away.
-    const n = normalize(add(nIn, nOut));
-    q = add(p, scale(n, h / Math.max(dot(n, nIn), 0.3)));
+    // Smooth: offset along the curve's normal, scaled so the offset lines stay h away. Each
+    // chord's direction is weighted by the other chord's length (the tangent of the circle
+    // through the three points): with uneven spacing the plain average of the two chord
+    // directions is off the normal, which slides the offset point along the curve by up to
+    // h × that error. Next to a station only a hair away that slide is as big as the step,
+    // so one face nearly stops while the other moves, and the carriages spike in speed.
+    const lIn = before ? dist(p, before) : 1;
+    const lOut = after ? dist(after, p) : 1;
+    const t = normalize(add(scale(dIn, lOut), scale(dOut, lIn)));
+    const n = perpR(t);
+    const bisector = normalize(add(nIn, nOut));
+    q = add(p, scale(n, h / Math.max(dot(bisector, nIn), 0.3)));
   }
   return { at: () => q, arcCount: 0 };
 }

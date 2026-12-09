@@ -125,6 +125,26 @@ describe('kerf offset', () => {
     const out = offsetStations(st, () => 0.2, () => 0.2);
     expect(out.some((s) => Math.abs(s.r.x - 1.1) < 1e-9 && Math.abs(s.r.y - 1.1) < 1e-9)).toBe(true);
   });
+
+  it('offsets unevenly spaced points on a curve along its true normal (no stalled face)', () => {
+    // A circle sampled at uneven angles, with two stations a hair apart. Root and tip are the
+    // same circle at different sizes, so each offset step must keep the drawn step's ratio.
+    const angles = [0, 0.3, 0.31, 0.3101, 0.7, 1.2, 1.25, 2, 3, 3.6, 4.5, 5.5, 6];
+    const st: Station[] = angles.map((a) => ({
+      r: { x: 2 * Math.cos(a), y: 2 * Math.sin(a) },
+      t: { x: Math.cos(a), y: Math.sin(a) },
+      seg: 0,
+      boundary: false,
+    }));
+    const out = offsetStations(st, () => 0.1, () => 0.1);
+    for (let i = 0; i < out.length; i++) {
+      // every point stays (about) half a kerf off its circle, at the station's own angle
+      expect(Math.abs(len(out[i].r) - 2.05)).toBeLessThan(0.01);
+      expect(Math.abs(len(out[i].t) - 1.05)).toBeLessThan(0.01);
+      expect(Math.atan2(out[i].r.y, out[i].r.x)).toBeCloseTo(Math.atan2(st[i].r.y, st[i].r.x), 9);
+      expect(Math.atan2(out[i].t.y, out[i].t.x)).toBeCloseTo(Math.atan2(st[i].t.y, st[i].t.x), 9);
+    }
+  });
 });
 
 describe('projection', () => {
