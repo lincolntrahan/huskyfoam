@@ -8,6 +8,7 @@ import type { MachinePreset } from '../src/core/types';
 export const testMachine: MachinePreset = {
   ...machines.find((m) => m.id === 'shop-4axis')!,
   carriageSpacing: 36,
+  jogSpeed: 20,
   travel: { x: [0, 40], y: [0, 20] },
   home: { x: 4.005, y: 0.164 },
 };
