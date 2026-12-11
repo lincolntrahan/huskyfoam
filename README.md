@@ -168,7 +168,7 @@ Pick a **machine** and **material** at the top, then use *Edit…* to change the
 - **Team presets** are JSON files in [`presets/`](presets), bundled with the app. Editing one saves a copy in your browser.
 - **Browser presets** live only in that browser. *Export for repo* downloads the JSON. Add it to `presets/machines/` or `presets/materials/` and open a PR so the whole team gets it.
 
-> The `shop-4axis` geometry (36″ carriage spacing, travel limits, 30 in/min cap) is a **placeholder**. The example's settings were back-solved from a DevFoam export. Measure the real machine before relying on it.
+> The `shop-4axis` preset (40.625″ carriage spacing, 29 × 12.5″ travel, 30 in/min cap, 28 in/min jog) comes from the shop's Mach3 setup. Re-measure it if the machine is changed.
 
 ## Development
 
